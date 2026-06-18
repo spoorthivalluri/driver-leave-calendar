@@ -399,6 +399,12 @@ textarea.form-control {
   border: 1px solid var(--status-rejected-border);
 }
 
+.status-badge.cancelled {
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px solid #cbd5e1;
+}
+
 /* Empty & Loading States */
 .empty-state, .loading-state {
   text-align: center;

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 
-export default function LeaveForm({ onSubmissionSuccess, showNotification, drivers, loadingDrivers }) {
+export default function LeaveForm({ onSubmissionSuccess, showNotification, drivers, loadingDrivers, leaves }) {
   // Form State
   const [selectedDriver, setSelectedDriver] = useState('');
   const [startDate, setStartDate] = useState('');
@@ -25,6 +25,23 @@ export default function LeaveForm({ onSubmissionSuccess, showNotification, drive
       tempErrors.leaves = 'Planned end date and time is required.';
     } else if (startDate && new Date(startDate) >= new Date(endDate)) {
       tempErrors.leaves = 'Planned end date must be after planned start date.';
+    }
+
+    // Client-side date overlap validation check
+    if (selectedDriver && startDate && endDate) {
+      const newStart = new Date(startDate).toISOString();
+      const newEnd = new Date(endDate).toISOString();
+      
+      const hasOverlap = leaves && leaves.some(l => {
+        if (l.Drivers !== selectedDriver) return false;
+        if (l.status.toLowerCase() !== 'pending' && l.status.toLowerCase() !== 'approved') return false;
+        
+        return newStart < l.leaves && newEnd > l.planned;
+      });
+      
+      if (hasOverlap) {
+        tempErrors.leaves = 'Scheduling Conflict: This driver already has a Pending or Approved leave log during the selected dates.';
+      }
     }
     
     setErrors(tempErrors);

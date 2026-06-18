@@ -39,6 +39,57 @@ app.get('/api/health', (req, res) => {
     });
 });
 
+// Helper to escape CSV values
+function escapeCSV(val) {
+    if (val === null || val === undefined) return '';
+    let str = String(val);
+    if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
+        return '"' + str.replace(/"/g, '""') + '"';
+    }
+    return str;
+}
+
+// ----------------------------------------------------
+// Export Endpoints (Placed before parameterized routes to avoid conflicts)
+// ----------------------------------------------------
+app.get('/api/driver_leave_availability/export', async (req, res) => {
+    try {
+        const sql = 'SELECT id, Drivers, planned, leaves, status, unavailability, admin FROM driver_leave_availability ORDER BY created_at DESC';
+        const leaves = await queryAll(sql);
+        
+        let csv = 'ID,Driver Name,Planned Start,Planned End,Status,Unavailability Reason,Admin Notes\n';
+        leaves.forEach(l => {
+            csv += `${l.id},${escapeCSV(l.Drivers)},${escapeCSV(l.planned)},${escapeCSV(l.leaves)},${escapeCSV(l.status)},${escapeCSV(l.unavailability)},${escapeCSV(l.admin)}\n`;
+        });
+        
+        res.setHeader('Content-Type', 'text/csv');
+        res.setHeader('Content-Disposition', 'attachment; filename=leave_records.csv');
+        return res.status(200).send(csv);
+    } catch (err) {
+        console.error('Error exporting leaves:', err.message);
+        res.status(500).json({ success: false, message: 'Failed to export leave records.' });
+    }
+});
+
+app.get('/api/staff_members/export', async (req, res) => {
+    try {
+        const sql = 'SELECT id, Drivers, planned, leaves, status FROM staff_members ORDER BY Drivers ASC';
+        const staff = await queryAll(sql);
+        
+        let csv = 'ID,Driver Name,License Number (DL),Vehicle Preference,Status\n';
+        staff.forEach(s => {
+            csv += `${s.id},${escapeCSV(s.Drivers)},${escapeCSV(s.planned)},${escapeCSV(s.leaves)},${escapeCSV(s.status)}\n`;
+        });
+        
+        res.setHeader('Content-Type', 'text/csv');
+        res.setHeader('Content-Disposition', 'attachment; filename=driver_records.csv');
+        return res.status(200).send(csv);
+    } catch (err) {
+        console.error('Error exporting staff members:', err.message);
+        res.status(500).json({ success: false, message: 'Failed to export driver records.' });
+    }
+});
+
 // ----------------------------------------------------
 // 2. GET /api/staff_members
 // ----------------------------------------------------
@@ -326,6 +377,27 @@ app.post('/api/driver_leave_availability', async (req, res) => {
             });
         }
 
+        // C2. Check for date overlaps (only check against Pending or Approved leaves)
+        const overlapSql = `
+            SELECT id FROM driver_leave_availability 
+            WHERE Drivers = ? 
+              AND status IN ('Pending', 'Approved') 
+              AND planned < ? 
+              AND leaves > ?
+        `;
+        const overlap = await queryGet(overlapSql, [Drivers, leaves, planned]);
+        if (overlap) {
+            // Log overlap warning in audit logs
+            await queryRun(
+                `INSERT INTO audit_logs (Drivers, planned, leaves, status) VALUES (?, 'Overlap Error', ?, 'Conflict')`,
+                [Drivers, `Overlap detected for requested leave from ${planned} to ${leaves}.`]
+            );
+            return res.status(400).json({
+                success: false,
+                message: `Scheduling Conflict: Driver '${Drivers}' already has an Approved or Pending leave request that overlaps with this time range.`
+            });
+        }
+
         // D. Insert leave request into database
         const insertSql = `
             INSERT INTO driver_leave_availability (Drivers, planned, leaves, status, unavailability, admin)
@@ -434,6 +506,122 @@ app.put('/api/driver_leave_availability/:id/reject', async (req, res) => {
     } catch (err) {
         console.error('Error rejecting leave request:', err.message);
         res.status(500).json({ success: false, message: 'Failed to reject leave request.' });
+    }
+});
+
+
+// ----------------------------------------------------
+// 9. PUT /api/driver_leave_availability/:id
+// ----------------------------------------------------
+app.put('/api/driver_leave_availability/:id', async (req, res) => {
+    const { id } = req.params;
+    const { Drivers, planned, leaves, unavailability, admin, status } = req.body;
+
+    if (!Drivers || !Drivers.trim()) {
+        return res.status(400).json({ success: false, message: 'Driver field is required.' });
+    }
+    if (!planned) {
+        return res.status(400).json({ success: false, message: 'Planned start date is required.' });
+    }
+    if (!leaves) {
+        return res.status(400).json({ success: false, message: 'Planned end date is required.' });
+    }
+
+    const startDate = new Date(planned);
+    const endDate = new Date(leaves);
+    if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+        return res.status(400).json({ success: false, message: 'Invalid start or end date format.' });
+    }
+    if (startDate >= endDate) {
+        return res.status(400).json({ success: false, message: 'Planned start date must be before the end date.' });
+    }
+
+    try {
+        // Check if leave record exists
+        const existingLeave = await queryGet('SELECT id, Drivers, status FROM driver_leave_availability WHERE id = ?', [id]);
+        if (!existingLeave) {
+            return res.status(404).json({ success: false, message: 'Leave record not found.' });
+        }
+
+        // Verify driver exists and is active
+        const driver = await queryGet('SELECT id FROM staff_members WHERE Drivers = ? AND status = "Active"', [Drivers]);
+        if (!driver) {
+            return res.status(400).json({
+                success: false,
+                message: `Driver '${Drivers}' is not a registered active staff member.`
+            });
+        }
+
+        // Check for date overlaps (excluding the current leave record id)
+        const overlapSql = `
+            SELECT id FROM driver_leave_availability 
+            WHERE Drivers = ? 
+              AND id != ?
+              AND status IN ('Pending', 'Approved') 
+              AND planned < ? 
+              AND leaves > ?
+        `;
+        const overlap = await queryGet(overlapSql, [Drivers, id, leaves, planned]);
+        if (overlap) {
+            return res.status(400).json({
+                success: false,
+                message: `Scheduling Conflict: Driver '${Drivers}' already has an Approved or Pending leave request that overlaps with this time range.`
+            });
+        }
+
+        const sql = `
+            UPDATE driver_leave_availability
+            SET Drivers = ?, planned = ?, leaves = ?, unavailability = ?, admin = ?, status = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+        `;
+        const params = [Drivers, planned, leaves, unavailability || 'Personal Leave', admin || '', status || existingLeave.status, id];
+        await queryRun(sql, params);
+
+        // Audit log
+        await queryRun(
+            `INSERT INTO audit_logs (Drivers, planned, leaves, status) VALUES (?, 'Update Leave', ?, 'Info')`,
+            [Drivers, `Updated leave request ID: ${id} to ${planned} to ${leaves}. Status: ${status || existingLeave.status}.`]
+        );
+
+        res.status(200).json({
+            success: true,
+            message: 'Leave request updated successfully.'
+        });
+    } catch (err) {
+        console.error('Error updating leave request:', err.message);
+        res.status(500).json({ success: false, message: 'Failed to update leave request.' });
+    }
+});
+
+// ----------------------------------------------------
+// 10. DELETE /api/driver_leave_availability/:id (Soft-Delete)
+// ----------------------------------------------------
+app.delete('/api/driver_leave_availability/:id', async (req, res) => {
+    const { id } = req.params;
+    try {
+        const leave = await queryGet('SELECT Drivers, planned, leaves FROM driver_leave_availability WHERE id = ?', [id]);
+        if (!leave) {
+            return res.status(404).json({ success: false, message: 'Leave record not found.' });
+        }
+
+        await queryRun(
+            'UPDATE driver_leave_availability SET status = "Cancelled", updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+            [id]
+        );
+
+        // Log "Leave Cancelled" in audit logs
+        await queryRun(
+            `INSERT INTO audit_logs (Drivers, planned, leaves, status) VALUES (?, 'Leave Cancelled', ?, 'Info')`,
+            [leave.Drivers, `Cancelled leave request from ${leave.planned} to ${leave.leaves}.`]
+        );
+
+        res.status(200).json({
+            success: true,
+            message: 'Leave request status set to Cancelled.'
+        });
+    } catch (err) {
+        console.error('Error deleting/cancelling leave request:', err.message);
+        res.status(500).json({ success: false, message: 'Failed to cancel leave request.' });
     }
 });
 

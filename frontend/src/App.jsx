@@ -92,6 +92,17 @@ export default function App() {
   // Pending requests: leaves with 'Pending' status
   const pendingCount = leaves.filter(l => l.status.toLowerCase() === 'pending').length;
 
+  // Total Leaves Logged (excluding Cancelled)
+  const totalLeavesCount = leaves.filter(l => l.status.toLowerCase() !== 'cancelled').length;
+
+  // Approved Leaves (all time approved)
+  const approvedLeavesCount = leaves.filter(l => l.status.toLowerCase() === 'approved').length;
+
+  // Driver Availability Rate
+  const availabilityRate = activeDriversCount > 0 
+    ? Math.round(((activeDriversCount - activeLeavesCount) / activeDriversCount) * 100) 
+    : 100;
+
   return (
     <div className="app-container">
       {/* Toast Notification */}
@@ -143,6 +154,18 @@ export default function App() {
           <span className="summary-card-title">Pending Requests</span>
           <span className="summary-card-value">{loading ? '...' : pendingCount}</span>
         </div>
+        <div className="summary-card">
+          <span className="summary-card-title">Total Logs Logged</span>
+          <span className="summary-card-value">{loading ? '...' : totalLeavesCount}</span>
+        </div>
+        <div className="summary-card">
+          <span className="summary-card-title">Total Approved</span>
+          <span className="summary-card-value">{loading ? '...' : approvedLeavesCount}</span>
+        </div>
+        <div className="summary-card">
+          <span className="summary-card-title">Driver Availability</span>
+          <span className="summary-card-value">{loading || loadingDrivers ? '...' : `${availabilityRate}%`}</span>
+        </div>
       </section>
 
       {/* Conditional rendering depending on tab switcher */}
@@ -154,6 +177,7 @@ export default function App() {
             showNotification={showNotification}
             drivers={drivers}
             loadingDrivers={loadingDrivers}
+            leaves={leaves}
           />
 
           {/* Dashboard entries listing below */}
@@ -162,6 +186,7 @@ export default function App() {
             loading={loading} 
             error={error} 
             onApprovalChange={fetchLeaves}
+            drivers={drivers}
           />
         </main>
       ) : (

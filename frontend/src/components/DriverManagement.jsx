@@ -176,6 +176,38 @@ export default function DriverManagement({ drivers, loadingDrivers, fetchDrivers
     }
   };
 
+  // CSV Export for Driver Records
+  const handleExportCSV = () => {
+    try {
+      let csvContent = 'ID,Driver Name,License Number (DL),Vehicle Preference,Status\n';
+      drivers.forEach(d => {
+        const escapeCSV = (val) => {
+          if (val === null || val === undefined) return '';
+          let str = String(val);
+          if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
+            return '"' + str.replace(/"/g, '""') + '"';
+          }
+          return str;
+        };
+        csvContent += `${d.id},${escapeCSV(d.Drivers)},${escapeCSV(d.planned)},${escapeCSV(d.leaves)},${escapeCSV(d.status)}\n`;
+      });
+
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.setAttribute('href', url);
+      link.setAttribute('download', `driver_records_${new Date().toISOString().split('T')[0]}.csv`);
+      link.style.visibility = 'hidden';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showNotification('success', 'Driver registry exported to CSV successfully.');
+    } catch (err) {
+      console.error(err);
+      showNotification('error', 'Failed to export CSV file.');
+    }
+  };
+
   return (
     <div className="driver-management-container" style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '2rem' }}>
       
@@ -262,13 +294,36 @@ export default function DriverManagement({ drivers, loadingDrivers, fetchDrivers
         <div className="glass-card">
           <div className="table-header">
             <h2 className="card-title" style={{ margin: 0 }}>Driver Registry</h2>
-            <input
-              type="text"
-              className="form-control search-box"
-              placeholder="Search by name, DL, vehicle..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
+            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+              <input
+                type="text"
+                className="form-control search-box"
+                placeholder="Search by name, DL, vehicle..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
+              <button 
+                type="button"
+                className="btn btn-secondary btn-export" 
+                onClick={handleExportCSV}
+                title="Export Registry to CSV"
+                style={{
+                  padding: '0.8rem 1.25rem',
+                  fontSize: '0.9rem',
+                  background: '#f1f5f9',
+                  color: 'var(--text-muted)',
+                  border: '2px solid var(--border-color)',
+                  borderRadius: '8px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  fontWeight: '700',
+                  cursor: 'pointer'
+                }}
+              >
+                📥 Export CSV
+              </button>
+            </div>
           </div>
 
           {loadingDrivers ? (
