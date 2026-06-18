@@ -408,7 +408,7 @@ app.post('/api/driver_leave_availability', async (req, res) => {
 
         // E. Log successful operation in audit logs
         await queryRun(
-            `INSERT INTO audit_logs (Drivers, planned, leaves, status) VALUES (?, 'Insert Leave', ?, 'Info')`,
+            `INSERT INTO audit_logs (Drivers, planned, leaves, status) VALUES (?, 'Leave Created', ?, 'Info')`,
             [Drivers, `Successfully logged leave request ID: ${result.id} from ${planned} to ${leaves}.`]
         );
 
@@ -579,7 +579,7 @@ app.put('/api/driver_leave_availability/:id', async (req, res) => {
 
         // Audit log
         await queryRun(
-            `INSERT INTO audit_logs (Drivers, planned, leaves, status) VALUES (?, 'Update Leave', ?, 'Info')`,
+            `INSERT INTO audit_logs (Drivers, planned, leaves, status) VALUES (?, 'Leave Updated', ?, 'Info')`,
             [Drivers, `Updated leave request ID: ${id} to ${planned} to ${leaves}. Status: ${status || existingLeave.status}.`]
         );
 

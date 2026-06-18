@@ -78,29 +78,35 @@ export default function App() {
   // Compute metrics for the Project Review / Dashboard KPI cards
   const now = new Date();
   
-  // Active drivers count (only 'Active' status)
+  // 1. Total Drivers count (both Active and Inactive)
+  const totalDriversCount = drivers.length;
+
+  // 2. Active drivers count (only 'Active' status)
   const activeDriversCount = drivers.filter(d => d.status === 'Active').length;
 
-  // Active leaves: Approved requests where today's date falls in the [planned, leaves] range
-  const activeLeavesCount = leaves.filter(l => {
+  // 3. Drivers On Leave: Approved requests where today's date falls in the [planned, leaves] range
+  const driversOnLeaveCount = leaves.filter(l => {
     if (l.status.toLowerCase() !== 'approved') return false;
     const start = new Date(l.planned);
     const end = new Date(l.leaves);
     return start <= now && end >= now;
   }).length;
 
-  // Pending requests: leaves with 'Pending' status
+  // 4. Pending Requests count
   const pendingCount = leaves.filter(l => l.status.toLowerCase() === 'pending').length;
 
-  // Total Leaves Logged (excluding Cancelled)
+  // 5. Approved Requests count (all-time)
+  const approvedCount = leaves.filter(l => l.status.toLowerCase() === 'approved').length;
+
+  // 6. Rejected Requests count (all-time)
+  const rejectedCount = leaves.filter(l => l.status.toLowerCase() === 'rejected').length;
+
+  // 7. Total Leaves Logged (excluding Cancelled)
   const totalLeavesCount = leaves.filter(l => l.status.toLowerCase() !== 'cancelled').length;
 
-  // Approved Leaves (all time approved)
-  const approvedLeavesCount = leaves.filter(l => l.status.toLowerCase() === 'approved').length;
-
-  // Driver Availability Rate
+  // 8. Driver Availability Rate
   const availabilityRate = activeDriversCount > 0 
-    ? Math.round(((activeDriversCount - activeLeavesCount) / activeDriversCount) * 100) 
+    ? Math.round(((activeDriversCount - driversOnLeaveCount) / activeDriversCount) * 100) 
     : 100;
 
   return (
@@ -143,24 +149,32 @@ export default function App() {
       {/* Summary KPI Cards Section */}
       <section className="summary-cards">
         <div className="summary-card">
-          <span className="summary-card-title">Total Active Drivers</span>
+          <span className="summary-card-title">Total Drivers</span>
+          <span className="summary-card-value">{loadingDrivers ? '...' : totalDriversCount}</span>
+        </div>
+        <div className="summary-card">
+          <span className="summary-card-title">Active Drivers</span>
           <span className="summary-card-value">{loadingDrivers ? '...' : activeDriversCount}</span>
         </div>
         <div className="summary-card">
-          <span className="summary-card-title">Active Leaves</span>
-          <span className="summary-card-value">{loading ? '...' : activeLeavesCount}</span>
+          <span className="summary-card-title">Drivers On Leave</span>
+          <span className="summary-card-value">{loading ? '...' : driversOnLeaveCount}</span>
         </div>
         <div className="summary-card">
           <span className="summary-card-title">Pending Requests</span>
           <span className="summary-card-value">{loading ? '...' : pendingCount}</span>
         </div>
         <div className="summary-card">
-          <span className="summary-card-title">Total Logs Logged</span>
-          <span className="summary-card-value">{loading ? '...' : totalLeavesCount}</span>
+          <span className="summary-card-title">Approved Requests</span>
+          <span className="summary-card-value">{loading ? '...' : approvedCount}</span>
         </div>
         <div className="summary-card">
-          <span className="summary-card-title">Total Approved</span>
-          <span className="summary-card-value">{loading ? '...' : approvedLeavesCount}</span>
+          <span className="summary-card-title">Rejected Requests</span>
+          <span className="summary-card-value">{loading ? '...' : rejectedCount}</span>
+        </div>
+        <div className="summary-card">
+          <span className="summary-card-title">Total Leaves Logged</span>
+          <span className="summary-card-value">{loading ? '...' : totalLeavesCount}</span>
         </div>
         <div className="summary-card">
           <span className="summary-card-title">Driver Availability</span>
