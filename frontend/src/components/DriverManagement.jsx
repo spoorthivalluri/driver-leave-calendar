@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
+import { ExportIcon, UsersIcon, PlusIcon } from './Icons';
 
-export default function DriverManagement({ drivers, loadingDrivers, fetchDrivers, showNotification }) {
+export default function DriverManagement({ drivers, loadingDrivers, fetchDrivers, showNotification, token }) {
   const [searchTerm, setSearchTerm] = useState('');
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   
   // Add Driver Form State
   const [addName, setAddName] = useState('');
@@ -75,7 +77,10 @@ export default function DriverManagement({ drivers, loadingDrivers, fetchDrivers
     try {
       const res = await fetch('http://localhost:5000/api/staff_members', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
         body: JSON.stringify(payload)
       });
       const data = await res.json();
@@ -87,7 +92,7 @@ export default function DriverManagement({ drivers, loadingDrivers, fetchDrivers
         setAddLicense('');
         setAddVehicle('');
         setAddStatus('Active');
-        setFormErrors({});
+        setIsAddModalOpen(false);
         fetchDrivers(); // Refresh parent driver list
       } else {
         showNotification('error', data.message || 'Failed to register driver.');
@@ -126,7 +131,10 @@ export default function DriverManagement({ drivers, loadingDrivers, fetchDrivers
     try {
       const res = await fetch(`http://localhost:5000/api/staff_members/${editingDriver.id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
         body: JSON.stringify(payload)
       });
       const data = await res.json();
@@ -153,7 +161,10 @@ export default function DriverManagement({ drivers, loadingDrivers, fetchDrivers
 
     try {
       const res = await fetch(`http://localhost:5000/api/staff_members/${deletingDriver.id}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
       });
       const data = await res.json();
 
@@ -209,122 +220,41 @@ export default function DriverManagement({ drivers, loadingDrivers, fetchDrivers
   };
 
   return (
-    <div className="driver-management-container" style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '2rem' }}>
+    <div className="driver-management-container">
       
-      {/* Upper Grid Layout: Form and Table side by side */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '2rem', alignItems: 'start' }}>
-        
-        {/* Left Side: Add Driver Card */}
-        <div className="glass-card">
-          <h2 className="card-title">Register New Driver</h2>
-          <form onSubmit={handleAddSubmit}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-              <div className="form-group">
-                <label htmlFor="add-name">Driver Name *</label>
-                <input
-                  id="add-name"
-                  type="text"
-                  className="form-control"
-                  placeholder="e.g. Spoorthi Valluri"
-                  value={addName}
-                  onChange={(e) => {
-                    setAddName(e.target.value);
-                    if (formErrors.name) setFormErrors({ ...formErrors, name: null });
-                  }}
-                  required
-                />
-                {formErrors.name && <span className="error-msg">{formErrors.name}</span>}
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="add-license">License Number (DL)</label>
-                <input
-                  id="add-license"
-                  type="text"
-                  className="form-control"
-                  placeholder="e.g. DL-112202634"
-                  value={addLicense}
-                  onChange={(e) => setAddLicense(e.target.value)}
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="add-vehicle">Vehicle Type Preference</label>
-                <input
-                  id="add-vehicle"
-                  type="text"
-                  className="form-control"
-                  placeholder="e.g. SUV, Sedan, Mini Bus"
-                  value={addVehicle}
-                  onChange={(e) => setAddVehicle(e.target.value)}
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="add-status">Initial Status</label>
-                <select
-                  id="add-status"
-                  className="form-control"
-                  value={addStatus}
-                  onChange={(e) => setAddStatus(e.target.value)}
-                >
-                  <option value="Active">Active</option>
-                  <option value="Inactive">Inactive</option>
-                </select>
-              </div>
-
-              <button
-                type="submit"
-                className="btn btn-primary"
-                style={{ width: '100%', marginTop: '0.5rem' }}
-                disabled={adding}
-              >
-                {adding ? (
-                  <>
-                    <span className="submit-spinner"></span>
-                    Registering...
-                  </>
-                ) : 'Register Driver'}
-              </button>
-            </div>
-          </form>
-        </div>
-
-        {/* Right Side: Driver Table Card */}
-        <div className="glass-card">
-          <div className="table-header">
-            <h2 className="card-title" style={{ margin: 0 }}>Driver Registry</h2>
-            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-              <input
-                type="text"
-                className="form-control search-box"
-                placeholder="Search by name, DL, vehicle..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-              />
-              <button 
-                type="button"
-                className="btn btn-secondary btn-export" 
-                onClick={handleExportCSV}
-                title="Export Registry to CSV"
-                style={{
-                  padding: '0.8rem 1.25rem',
-                  fontSize: '0.9rem',
-                  background: '#f1f5f9',
-                  color: 'var(--text-muted)',
-                  border: '2px solid var(--border-color)',
-                  borderRadius: '8px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  fontWeight: '700',
-                  cursor: 'pointer'
-                }}
-              >
-                📥 Export CSV
-              </button>
-            </div>
+      {/* Driver Table Card - Full Width */}
+      <div className="glass-card">
+        <div className="table-header">
+          <h2 className="card-title" style={{ margin: 0 }}>Driver Registry</h2>
+          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+            <input
+              type="text"
+              className="form-control search-box"
+              placeholder="Search by name, DL, vehicle..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+            <button 
+              type="button"
+              className="btn btn-secondary btn-export-premium" 
+              onClick={handleExportCSV}
+              title="Export Registry to CSV"
+            >
+              <ExportIcon style={{ width: '15px', height: '15px', marginRight: '0.4rem' }} />
+              Export CSV
+            </button>
+            <button 
+              type="button"
+              className="btn btn-primary" 
+              onClick={() => setIsAddModalOpen(true)}
+              title="Register New Driver"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
+            >
+              <PlusIcon style={{ width: '15px', height: '15px' }} />
+              <span>Add Driver</span>
+            </button>
           </div>
+        </div>
 
           {loadingDrivers ? (
             <div className="loading-state">
@@ -333,8 +263,10 @@ export default function DriverManagement({ drivers, loadingDrivers, fetchDrivers
             </div>
           ) : filteredDrivers.length === 0 ? (
             <div className="empty-state">
-              <div className="empty-state-icon">👥</div>
-              <p>{searchTerm ? 'No search results match your criteria.' : 'No drivers registered in the database system.'}</p>
+              <div className="empty-state-icon" style={{ display: 'inline-flex', color: 'var(--text-light)' }}>
+                <UsersIcon style={{ width: '36px', height: '36px' }} />
+              </div>
+              <p style={{ marginTop: '0.5rem' }}>{searchTerm ? 'No search results match your criteria.' : 'No drivers registered in the database system.'}</p>
             </div>
           ) : (
             <div className="table-responsive">
@@ -395,7 +327,6 @@ export default function DriverManagement({ drivers, loadingDrivers, fetchDrivers
               </table>
             </div>
           )}
-        </div>
       </div>
 
       {/* Edit Driver Modal Overlay */}
@@ -522,6 +453,98 @@ export default function DriverManagement({ drivers, loadingDrivers, fetchDrivers
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+      {/* Add Driver Modal Overlay */}
+      {isAddModalOpen && (
+        <div className="modal-backdrop">
+          <div className="modal-content glass-card" style={{ maxWidth: '500px' }}>
+            <h2 className="card-title">Register New Driver</h2>
+            <form onSubmit={handleAddSubmit}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                <div className="form-group">
+                  <label htmlFor="add-name">Driver Name *</label>
+                  <input
+                    id="add-name"
+                    type="text"
+                    className="form-control"
+                    placeholder="e.g. Spoorthi Valluri"
+                    value={addName}
+                    onChange={(e) => {
+                      setAddName(e.target.value);
+                      if (formErrors.name) setFormErrors({ ...formErrors, name: null });
+                    }}
+                    required
+                  />
+                  {formErrors.name && <span className="error-msg">{formErrors.name}</span>}
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="add-license">License Number (DL)</label>
+                  <input
+                    id="add-license"
+                    type="text"
+                    className="form-control"
+                    placeholder="e.g. DL-112202634"
+                    value={addLicense}
+                    onChange={(e) => setAddLicense(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="add-vehicle">Vehicle Type Preference</label>
+                  <input
+                    id="add-vehicle"
+                    type="text"
+                    className="form-control"
+                    placeholder="e.g. SUV, Sedan, Mini Bus"
+                    value={addVehicle}
+                    onChange={(e) => setAddVehicle(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="add-status">Initial Status</label>
+                  <select
+                    id="add-status"
+                    className="form-control"
+                    value={addStatus}
+                    onChange={(e) => setAddStatus(e.target.value)}
+                  >
+                    <option value="Active">Active</option>
+                    <option value="Inactive">Inactive</option>
+                  </select>
+                </div>
+
+                <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end', marginTop: '1rem' }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ background: 'var(--border-color)', color: 'var(--text-muted)' }}
+                    onClick={() => {
+                      setIsAddModalOpen(false);
+                      setFormErrors({});
+                    }}
+                    disabled={adding}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={adding}
+                  >
+                    {adding ? (
+                      <>
+                        <span className="submit-spinner"></span>
+                        Registering...
+                      </>
+                    ) : 'Register Driver'}
+                  </button>
+                </div>
+              </div>
+            </form>
           </div>
         </div>
       )}

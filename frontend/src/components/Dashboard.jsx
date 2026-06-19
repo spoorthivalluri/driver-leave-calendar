@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
+import { ExportIcon, ClockIcon, BanIcon } from './Icons';
 
-export default function Dashboard({ leaves, loading, error, onApprovalChange, drivers }) {
+export default function Dashboard({ leaves, loading, error, onApprovalChange, drivers, user, token }) {
   const [searchTerm, setSearchTerm] = useState('');
 
   // Edit Modal State
@@ -45,7 +46,8 @@ export default function Dashboard({ leaves, loading, error, onApprovalChange, dr
   const handleApprove = async (id) => {
     try {
       const res = await fetch(`http://localhost:5000/api/driver_leave_availability/${id}/approve`, {
-        method: 'PUT'
+        method: 'PUT',
+        headers: { 'Authorization': `Bearer ${token}` }
       });
       const data = await res.json();
       if (data.success) {
@@ -63,7 +65,8 @@ export default function Dashboard({ leaves, loading, error, onApprovalChange, dr
   const handleReject = async (id) => {
     try {
       const res = await fetch(`http://localhost:5000/api/driver_leave_availability/${id}/reject`, {
-        method: 'PUT'
+        method: 'PUT',
+        headers: { 'Authorization': `Bearer ${token}` }
       });
       const data = await res.json();
       if (data.success) {
@@ -186,7 +189,10 @@ export default function Dashboard({ leaves, loading, error, onApprovalChange, dr
     try {
       const res = await fetch(`http://localhost:5000/api/driver_leave_availability/${editingLeave.id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
         body: JSON.stringify(payload)
       });
       const data = await res.json();
@@ -211,7 +217,8 @@ export default function Dashboard({ leaves, loading, error, onApprovalChange, dr
 
     try {
       const res = await fetch(`http://localhost:5000/api/driver_leave_availability/${deletingLeave.id}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` }
       });
       const data = await res.json();
       if (data.success) {
@@ -242,24 +249,12 @@ export default function Dashboard({ leaves, loading, error, onApprovalChange, dr
           />
           <button 
             type="button"
-            className="btn btn-secondary btn-export" 
+            className="btn btn-secondary btn-export-premium" 
             onClick={handleExportCSV}
             title="Export Leaves to CSV"
-            style={{
-              padding: '0.8rem 1.25rem',
-              fontSize: '0.9rem',
-              background: '#f1f5f9',
-              color: 'var(--text-muted)',
-              border: '2px solid var(--border-color)',
-              borderRadius: '8px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.4rem',
-              fontWeight: '700',
-              cursor: 'pointer'
-            }}
           >
-            📥 Export CSV
+            <ExportIcon style={{ width: '15px', height: '15px', marginRight: '0.4rem' }} />
+            Export CSV
           </button>
         </div>
       </div>
@@ -271,13 +266,17 @@ export default function Dashboard({ leaves, loading, error, onApprovalChange, dr
         </div>
       ) : error ? (
         <div className="empty-state">
-          <div className="empty-state-icon">⚠️</div>
-          <p>Connection Error: Failed to sync logs.</p>
+          <div className="empty-state-icon" style={{ display: 'inline-flex', color: 'var(--color-danger)' }}>
+            <BanIcon style={{ width: '36px', height: '36px' }} />
+          </div>
+          <p style={{ marginTop: '0.5rem' }}>Connection Error: Failed to sync logs.</p>
         </div>
       ) : filteredLeaves.length === 0 ? (
         <div className="empty-state">
-          <div className="empty-state-icon">📁</div>
-          <p>{searchTerm ? 'No search results match your criteria.' : 'No driver leave records found in the system registry.'}</p>
+          <div className="empty-state-icon" style={{ display: 'inline-flex', color: 'var(--text-light)' }}>
+            <ClockIcon style={{ width: '36px', height: '36px' }} />
+          </div>
+          <p style={{ marginTop: '0.5rem' }}>{searchTerm ? 'No search results match your criteria.' : 'No driver leave records found in the system registry.'}</p>
         </div>
       ) : (
         <div className="table-responsive">
@@ -310,7 +309,7 @@ export default function Dashboard({ leaves, loading, error, onApprovalChange, dr
                   </td>
                   <td style={{ textAlign: 'right' }}>
                     <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'flex-end', alignItems: 'center' }}>
-                      {l.status.toLowerCase() === 'pending' && (
+                      {user && user.role === 'Admin' && l.status.toLowerCase() === 'pending' && (
                         <>
                           <button
                             className="btn"
@@ -346,7 +345,7 @@ export default function Dashboard({ leaves, loading, error, onApprovalChange, dr
                           </button>
                         </>
                       )}
-                      {l.status.toLowerCase() !== 'cancelled' && (
+                      {l.status.toLowerCase() !== 'cancelled' && (user && (user.role === 'Admin' || l.status.toLowerCase() === 'pending')) && (
                         <>
                           <button
                             className="btn"

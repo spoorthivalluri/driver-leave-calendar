@@ -1,6 +1,19 @@
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
+
+function hashPassword(password) {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = crypto.pbkdf2Sync(password, salt, 1000, 64, 'sha512').toString('hex');
+    return `${salt}:${hash}`;
+}
+
+function verifyPassword(password, storedHash) {
+    const [salt, hash] = storedHash.split(':');
+    const verifyHash = crypto.pbkdf2Sync(password, salt, 1000, 64, 'sha512').toString('hex');
+    return hash === verifyHash;
+}
 
 const dbPath = path.join(__dirname, 'database.sqlite');
 const dbExists = fs.existsSync(dbPath);
@@ -73,6 +86,21 @@ function initializeDatabase() {
             if (err) console.error('Error creating audit_logs table:', err.message);
         });
 
+        // 3b. Create users table
+        db.run(`
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('Admin', 'Driver')),
+                driver_id INTEGER NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY(driver_id) REFERENCES staff_members(id) ON UPDATE CASCADE ON DELETE SET NULL
+            )
+        `, (err) => {
+            if (err) console.error('Error creating users table:', err.message);
+        });
+
         // 4. Create Indexes for performance optimization
         db.run(`CREATE INDEX IF NOT EXISTS idx_leaves_drivers ON driver_leave_availability(Drivers);`);
         db.run(`CREATE INDEX IF NOT EXISTS idx_leaves_dates ON driver_leave_availability(planned, leaves);`);
@@ -101,12 +129,17 @@ function initializeDatabase() {
                     VALUES (?, ?, ?, 'Active')
                 `);
 
+                let insertedCount = 0;
                 driversList.forEach((d) => {
                     stmt.run([d.name, d.license, d.vehicle], (runErr) => {
                         if (runErr) {
                             console.error(`Error inserting driver ${d.name}:`, runErr.message);
                         } else {
                             console.log(`Driver seeded: ${d.name}`);
+                        }
+                        insertedCount++;
+                        if (insertedCount === driversList.length) {
+                            seedUsers();
                         }
                     });
                 });
@@ -119,6 +152,7 @@ function initializeDatabase() {
                 `);
             } else {
                 console.log('Database already has seeded drivers. Skipping seeding.');
+                seedUsers();
             }
         });
     });
@@ -126,6 +160,58 @@ function initializeDatabase() {
 
 // Initialize tables on load
 initializeDatabase();
+
+function seedUsers() {
+    // 1. Seed admin user if not exists
+    const adminUsername = 'admin';
+    db.get('SELECT id FROM users WHERE username = ?', [adminUsername], (err, row) => {
+        if (!err && !row) {
+            const hash = hashPassword('admin123');
+            db.run('INSERT INTO users (username, password_hash, role, driver_id) VALUES (?, ?, ?, ?)',
+                [adminUsername, hash, 'Admin', null],
+                (insErr) => {
+                    if (insErr) console.error('Error seeding admin user:', insErr.message);
+                    else console.log('Admin user seeded successfully.');
+                }
+            );
+        }
+    });
+
+    // 2. Seed driver users mapping staff members
+    db.all('SELECT id, Drivers FROM staff_members', [], (err, rows) => {
+        if (err) {
+            console.error('Error querying staff members for seeding users:', err.message);
+            return;
+        }
+        if (rows) {
+            rows.forEach((driver) => {
+                let username = '';
+                const nameLower = driver.Drivers.toLowerCase();
+                if (nameLower.includes('bhanu')) username = 'bhanu';
+                else if (nameLower.includes('vaishanava')) username = 'vaishanava';
+                else if (nameLower.includes('spoorthi')) username = 'spoorthi';
+                else if (nameLower.includes('ravi')) username = 'ravi';
+                else if (nameLower.includes('kiran')) username = 'kiran';
+                else {
+                    username = driver.Drivers.split(' ')[0].toLowerCase().replace(/[^a-z0-9]/g, '');
+                }
+
+                db.get('SELECT id FROM users WHERE username = ?', [username], (uErr, uRow) => {
+                    if (!uErr && !uRow) {
+                        const hash = hashPassword('driver123');
+                        db.run('INSERT INTO users (username, password_hash, role, driver_id) VALUES (?, ?, ?, ?)',
+                            [username, hash, 'Driver', driver.id],
+                            (insErr) => {
+                                if (insErr) console.error(`Error seeding user for driver ${driver.Drivers}:`, insErr.message);
+                                else console.log(`Driver user seeded: ${username} for ${driver.Drivers}`);
+                            }
+                        );
+                    }
+                });
+            });
+        }
+    });
+}
 
 // Utility function to execute a parameterized query (SELECT multi-row)
 function queryAll(sql, params = []) {
@@ -170,5 +256,7 @@ module.exports = {
     db,
     queryAll,
     queryGet,
-    queryRun
+    queryRun,
+    hashPassword,
+    verifyPassword
 };

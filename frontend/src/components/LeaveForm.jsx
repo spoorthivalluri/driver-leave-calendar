@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 
-export default function LeaveForm({ onSubmissionSuccess, showNotification, drivers, loadingDrivers, leaves }) {
+export default function LeaveForm({ onSubmissionSuccess, showNotification, drivers, loadingDrivers, leaves, user, token }) {
   // Form State
   const [selectedDriver, setSelectedDriver] = useState('');
   const [startDate, setStartDate] = useState('');
@@ -11,6 +11,13 @@ export default function LeaveForm({ onSubmissionSuccess, showNotification, drive
   // Validation Errors State
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
+
+  // Auto-fill driver name if logged in user is a Driver
+  React.useEffect(() => {
+    if (user && user.role === 'Driver' && user.driver_name) {
+      setSelectedDriver(user.driver_name);
+    }
+  }, [user]);
 
   // Form Validation Logic
   const validateForm = () => {
@@ -66,7 +73,8 @@ export default function LeaveForm({ onSubmissionSuccess, showNotification, drive
       const response = await fetch('http://localhost:5000/api/driver_leave_availability', {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
         },
         body: JSON.stringify(payload)
       });
@@ -111,7 +119,7 @@ export default function LeaveForm({ onSubmissionSuccess, showNotification, drive
                 setSelectedDriver(e.target.value);
                 if (errors.Drivers) setErrors({ ...errors, Drivers: null });
               }}
-              disabled={loadingDrivers}
+              disabled={loadingDrivers || (user && user.role === 'Driver')}
             >
               <option value="">-- Select Registered Driver --</option>
               {drivers.filter(d => d.status === 'Active').map(d => (

@@ -2,34 +2,91 @@ import React, { useState, useEffect } from 'react';
 import LeaveForm from './components/LeaveForm';
 import Dashboard from './components/Dashboard';
 import DriverManagement from './components/DriverManagement';
+import Login from './components/Login';
+import Sidebar from './components/Sidebar';
+import DashboardAnalytics from './components/DashboardAnalytics';
+import AuditLogs from './components/AuditLogs';
+import Reports from './components/Reports';
+import Profile from './components/Profile';
+import { SunIcon, MoonIcon, AlertIcon, CheckIcon } from './components/Icons';
 
 export default function App() {
+  const [token, setToken] = useState(null);
+  const [user, setUser] = useState(null);
+  const [currentView, setCurrentView] = useState('dashboard');
   const [leaves, setLeaves] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const [drivers, setDrivers] = useState([]);
-  const [loadingDrivers, setLoadingDrivers] = useState(true);
-  
-  // Tab switcher state: 'calendar' or 'drivers'
-  const [activeTab, setActiveTab] = useState('calendar');
-
-  // Notification Toast state
+  const [loadingDrivers, setLoadingDrivers] = useState(false);
   const [notification, setNotification] = useState(null);
+  const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light');
+
+  // Handle setting body theme class and persistence
+  useEffect(() => {
+    localStorage.setItem('theme', theme);
+    if (theme === 'dark') {
+      document.body.classList.add('dark-theme');
+    } else {
+      document.body.classList.remove('dark-theme');
+    }
+  }, [theme]);
 
   // Helper to trigger toast notifications
   const showNotification = (type, message) => {
     setNotification({ type, message });
-    // Auto-dismiss after 4 seconds
     setTimeout(() => {
       setNotification(null);
     }, 4000);
   };
 
-  // Fetch all logged leaves
+  // Attempt auto-login
+  useEffect(() => {
+    const savedToken = localStorage.getItem('authToken');
+    const savedUser = localStorage.getItem('authUser');
+    if (savedToken && savedUser) {
+      setToken(savedToken);
+      setUser(JSON.parse(savedUser));
+    }
+  }, []);
+
+  // Fetch data only when authenticated
+  useEffect(() => {
+    if (token) {
+      fetchLeaves();
+      fetchDrivers();
+    }
+  }, [token]);
+
+  const handleLogout = () => {
+    localStorage.removeItem('authToken');
+    localStorage.removeItem('authUser');
+    setToken(null);
+    setUser(null);
+    setCurrentView('dashboard');
+    setLeaves([]);
+    setDrivers([]);
+  };
+
+  const handleLoginSuccess = (newToken, newUser) => {
+    setToken(newToken);
+    setUser(newUser);
+    setCurrentView('dashboard');
+  };
+
+  // Fetch all leaves (filtered by role on backend)
   const fetchLeaves = () => {
+    if (!token) return;
     setLoading(true);
-    fetch('http://localhost:5000/api/driver_leave_availability')
-      .then(res => res.json())
+    fetch('http://localhost:5000/api/driver_leave_availability', {
+      headers: {
+        'Authorization': `Bearer ${token}`
+      }
+    })
+      .then(res => {
+        if (!res.ok) throw new Error('Unauthorized');
+        return res.json();
+      })
       .then(resData => {
         if (resData.success) {
           setLeaves(resData.data);
@@ -48,11 +105,19 @@ export default function App() {
       });
   };
 
-  // Fetch registered drivers list
+  // Fetch drivers (filtered by role on backend)
   const fetchDrivers = () => {
+    if (!token) return;
     setLoadingDrivers(true);
-    fetch('http://localhost:5000/api/staff_members')
-      .then(res => res.json())
+    fetch('http://localhost:5000/api/staff_members', {
+      headers: {
+        'Authorization': `Bearer ${token}`
+      }
+    })
+      .then(res => {
+        if (!res.ok) throw new Error('Unauthorized');
+        return res.json();
+      })
       .then(resData => {
         if (resData.success) {
           setDrivers(resData.data);
@@ -69,150 +134,254 @@ export default function App() {
       });
   };
 
-  // Fetch data on initial mount
-  useEffect(() => {
-    fetchLeaves();
-    fetchDrivers();
-  }, []);
+  // If not logged in, render the login view
+  if (!token || !user) {
+    return (
+      <div className="login-page-container">
+        <Login onLoginSuccess={handleLoginSuccess} />
+      </div>
+    );
+  }
 
-  // Compute metrics for the Project Review / Dashboard KPI cards
-  const now = new Date();
-  
-  // 1. Total Drivers count (both Active and Inactive)
-  const totalDriversCount = drivers.length;
-
-  // 2. Active drivers count (only 'Active' status)
-  const activeDriversCount = drivers.filter(d => d.status === 'Active').length;
-
-  // 3. Drivers On Leave: Approved requests where today's date falls in the [planned, leaves] range
-  const driversOnLeaveCount = leaves.filter(l => {
-    if (l.status.toLowerCase() !== 'approved') return false;
-    const start = new Date(l.planned);
-    const end = new Date(l.leaves);
-    return start <= now && end >= now;
-  }).length;
-
-  // 4. Pending Requests count
-  const pendingCount = leaves.filter(l => l.status.toLowerCase() === 'pending').length;
-
-  // 5. Approved Requests count (all-time)
-  const approvedCount = leaves.filter(l => l.status.toLowerCase() === 'approved').length;
-
-  // 6. Rejected Requests count (all-time)
-  const rejectedCount = leaves.filter(l => l.status.toLowerCase() === 'rejected').length;
-
-  // 7. Total Leaves Logged (excluding Cancelled)
-  const totalLeavesCount = leaves.filter(l => l.status.toLowerCase() !== 'cancelled').length;
-
-  // 8. Driver Availability Rate
-  const availabilityRate = activeDriversCount > 0 
-    ? Math.round(((activeDriversCount - driversOnLeaveCount) / activeDriversCount) * 100) 
-    : 100;
+  // Render correct content panel depending on view state
+  const renderContent = () => {
+    const isAdmin = user.role === 'Admin';
+    
+    switch (currentView) {
+      case 'dashboard':
+        return (
+          <div className="view-container">
+            <DashboardAnalytics 
+              user={user} 
+              drivers={drivers} 
+              leaves={leaves} 
+              loading={loading} 
+              loadingDrivers={loadingDrivers} 
+            />
+            <div style={{ marginTop: '2.5rem' }}>
+              <Dashboard 
+                leaves={leaves} 
+                loading={loading} 
+                error={error} 
+                onApprovalChange={fetchLeaves}
+                drivers={drivers}
+                user={user}
+                token={token}
+              />
+            </div>
+          </div>
+        );
+      case 'pending':
+        return (
+          <div className="view-container">
+            <h2 className="view-title">Pending Leave Requests</h2>
+            <Dashboard 
+              leaves={leaves.filter(l => l.status.toLowerCase() === 'pending')} 
+              loading={loading} 
+              error={error} 
+              onApprovalChange={fetchLeaves}
+              drivers={drivers}
+              user={user}
+              token={token}
+            />
+          </div>
+        );
+      case 'approved':
+        return (
+          <div className="view-container">
+            <h2 className="view-title">Approved Leave Requests</h2>
+            <Dashboard 
+              leaves={leaves.filter(l => l.status.toLowerCase() === 'approved')} 
+              loading={loading} 
+              error={error} 
+              onApprovalChange={fetchLeaves}
+              drivers={drivers}
+              user={user}
+              token={token}
+            />
+          </div>
+        );
+      case 'rejected':
+        return (
+          <div className="view-container">
+            <h2 className="view-title">Rejected Leave Requests</h2>
+            <Dashboard 
+              leaves={leaves.filter(l => l.status.toLowerCase() === 'rejected')} 
+              loading={loading} 
+              error={error} 
+              onApprovalChange={fetchLeaves}
+              drivers={drivers}
+              user={user}
+              token={token}
+            />
+          </div>
+        );
+      case 'cancelled':
+        return (
+          <div className="view-container">
+            <h2 className="view-title">Cancelled Leave Requests</h2>
+            <Dashboard 
+              leaves={leaves.filter(l => l.status.toLowerCase() === 'cancelled')} 
+              loading={loading} 
+              error={error} 
+              onApprovalChange={fetchLeaves}
+              drivers={drivers}
+              user={user}
+              token={token}
+            />
+          </div>
+        );
+      case 'drivers':
+        if (!isAdmin) return <div className="glass-card">Access Denied</div>;
+        return (
+          <div className="view-container">
+            <h2 className="view-title">Driver Profile Registry</h2>
+            <DriverManagement
+              drivers={drivers}
+              loadingDrivers={loadingDrivers}
+              fetchDrivers={fetchDrivers}
+              showNotification={showNotification}
+              token={token}
+            />
+          </div>
+        );
+      case 'reports':
+        if (!isAdmin) return <div className="glass-card">Access Denied</div>;
+        return (
+          <div className="view-container">
+            <h2 className="view-title">Reports & Analytics</h2>
+            <Reports 
+              leaves={leaves}
+              drivers={drivers}
+              token={token}
+              showNotification={showNotification}
+            />
+          </div>
+        );
+      case 'logs':
+        if (!isAdmin) return <div className="glass-card">Access Denied</div>;
+        return (
+          <div className="view-container">
+            <h2 className="view-title">Audit Trails</h2>
+            <AuditLogs 
+              token={token}
+              showNotification={showNotification}
+            />
+          </div>
+        );
+      case 'settings':
+      case 'profile':
+        return (
+          <div className="view-container">
+            <h2 className="view-title">{isAdmin ? 'Settings' : 'My Account Profile'}</h2>
+            <Profile 
+              user={user}
+              token={token}
+              drivers={drivers}
+              fetchDrivers={fetchDrivers}
+              showNotification={showNotification}
+            />
+          </div>
+        );
+      case 'apply':
+        return (
+          <div className="view-container" style={{ maxWidth: '800px', margin: '0 auto' }}>
+            <h2 className="view-title">Apply for Leave</h2>
+            <LeaveForm 
+              onSubmissionSuccess={fetchLeaves} 
+              showNotification={showNotification}
+              drivers={drivers}
+              loadingDrivers={loadingDrivers}
+              leaves={leaves}
+              user={user}
+              token={token}
+            />
+          </div>
+        );
+      case 'my-requests':
+        return (
+          <div className="view-container">
+            <h2 className="view-title">My Leave Log</h2>
+            <Dashboard 
+              leaves={leaves} 
+              loading={loading} 
+              error={error} 
+              onApprovalChange={fetchLeaves}
+              drivers={drivers}
+              user={user}
+              token={token}
+            />
+          </div>
+        );
+      case 'history':
+        return (
+          <div className="view-container">
+            <h2 className="view-title">My Leave History</h2>
+            <Dashboard 
+              leaves={leaves.filter(l => l.status.toLowerCase() !== 'pending')} 
+              loading={loading} 
+              error={error} 
+              onApprovalChange={fetchLeaves}
+              drivers={drivers}
+              user={user}
+              token={token}
+            />
+          </div>
+        );
+      default:
+        return <div>View not found</div>;
+    }
+  };
 
   return (
-    <div className="app-container">
+    <div className="portal-layout">
       {/* Toast Notification */}
       {notification && (
         <div className={`notification ${notification.type}`}>
-          <span style={{ fontSize: '1.2rem' }}>
-            {notification.type === 'success' ? '✓' : '⚠️'}
+          <span style={{ display: 'inline-flex', alignItems: 'center', opacity: 0.9 }}>
+            {notification.type === 'success' ? (
+              <CheckIcon style={{ width: '18px', height: '18px' }} />
+            ) : (
+              <AlertIcon style={{ width: '18px', height: '18px' }} />
+            )}
           </span>
           <span>{notification.message}</span>
         </div>
       )}
 
-      {/* Header Section */}
-      <header className="header">
-        <div className="header-left">
-          <div className="logo">🚗 Manivtha Tours & Travels</div>
-          <h1>Driver Leave & Availability Tracker</h1>
-        </div>
-        <div className="header-right" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.8rem' }}>
-          <span className="badge-review">Academic Project Review</span>
-          <div className="nav-tabs">
-            <button
-              className={`nav-tab ${activeTab === 'calendar' ? 'active' : ''}`}
-              onClick={() => setActiveTab('calendar')}
-            >
-              📅 Leave Calendar
-            </button>
-            <button
-              className={`nav-tab ${activeTab === 'drivers' ? 'active' : ''}`}
-              onClick={() => setActiveTab('drivers')}
-            >
-              👥 Manage Drivers
-            </button>
+      {/* Main Grid Portal */}
+      <Sidebar 
+        user={user} 
+        currentView={currentView} 
+        onViewChange={setCurrentView} 
+        onLogout={handleLogout} 
+      />
+
+      <main className="portal-content">
+        <header className="portal-header">
+          <div className="header-left-title">
+            <span className="badge-review-premium">Enterprise Edition</span>
           </div>
-        </div>
-      </header>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
+            <button
+              type="button"
+              className="theme-toggle-btn"
+              onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+              title={`Switch to ${theme === 'light' ? 'Dark' : 'Light'} Mode`}
+              aria-label="Toggle Theme"
+            >
+              {theme === 'light' ? <MoonIcon style={{ width: '18px', height: '18px' }} /> : <SunIcon style={{ width: '18px', height: '18px' }} />}
+            </button>
+            <div className="header-right-user">
+              <span>Logged in as: <strong>{user.driver_name || user.username}</strong> ({user.role})</span>
+            </div>
+          </div>
+        </header>
 
-      {/* Summary KPI Cards Section */}
-      <section className="summary-cards">
-        <div className="summary-card">
-          <span className="summary-card-title">Total Drivers</span>
-          <span className="summary-card-value">{loadingDrivers ? '...' : totalDriversCount}</span>
+        <div className="portal-body">
+          {renderContent()}
         </div>
-        <div className="summary-card">
-          <span className="summary-card-title">Active Drivers</span>
-          <span className="summary-card-value">{loadingDrivers ? '...' : activeDriversCount}</span>
-        </div>
-        <div className="summary-card">
-          <span className="summary-card-title">Drivers On Leave</span>
-          <span className="summary-card-value">{loading ? '...' : driversOnLeaveCount}</span>
-        </div>
-        <div className="summary-card">
-          <span className="summary-card-title">Pending Requests</span>
-          <span className="summary-card-value">{loading ? '...' : pendingCount}</span>
-        </div>
-        <div className="summary-card">
-          <span className="summary-card-title">Approved Requests</span>
-          <span className="summary-card-value">{loading ? '...' : approvedCount}</span>
-        </div>
-        <div className="summary-card">
-          <span className="summary-card-title">Rejected Requests</span>
-          <span className="summary-card-value">{loading ? '...' : rejectedCount}</span>
-        </div>
-        <div className="summary-card">
-          <span className="summary-card-title">Total Leaves Logged</span>
-          <span className="summary-card-value">{loading ? '...' : totalLeavesCount}</span>
-        </div>
-        <div className="summary-card">
-          <span className="summary-card-title">Driver Availability</span>
-          <span className="summary-card-value">{loading || loadingDrivers ? '...' : `${availabilityRate}%`}</span>
-        </div>
-      </section>
-
-      {/* Conditional rendering depending on tab switcher */}
-      {activeTab === 'calendar' ? (
-        <main className="dashboard-grid">
-          {/* Leave request form at the top */}
-          <LeaveForm 
-            onSubmissionSuccess={fetchLeaves} 
-            showNotification={showNotification}
-            drivers={drivers}
-            loadingDrivers={loadingDrivers}
-            leaves={leaves}
-          />
-
-          {/* Dashboard entries listing below */}
-          <Dashboard 
-            leaves={leaves} 
-            loading={loading} 
-            error={error} 
-            onApprovalChange={fetchLeaves}
-            drivers={drivers}
-          />
-        </main>
-      ) : (
-        <main>
-          <DriverManagement
-            drivers={drivers}
-            loadingDrivers={loadingDrivers}
-            fetchDrivers={fetchDrivers}
-            showNotification={showNotification}
-          />
-        </main>
-      )}
+      </main>
     </div>
   );
 }

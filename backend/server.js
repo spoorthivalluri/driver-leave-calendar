@@ -1,13 +1,65 @@
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
-const { queryAll, queryGet, queryRun } = require('./db');
+const { queryAll, queryGet, queryRun, hashPassword, verifyPassword } = require('./db');
+const crypto = require('crypto');
 
 // Load environment variables
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+
+const JWT_SECRET = process.env.JWT_SECRET || 'manivtha-tours-travels-secret-key-12345';
+
+function generateJWT(payload) {
+    const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+    // Token lasts 24 hours
+    const exp = Math.floor(Date.now() / 1000) + (24 * 60 * 60);
+    const body = Buffer.from(JSON.stringify({ ...payload, exp })).toString('base64url');
+    const signature = crypto.createHmac('sha256', JWT_SECRET).update(`${header}.${body}`).digest('base64url');
+    return `${header}.${body}.${signature}`;
+}
+
+function verifyJWT(token) {
+    try {
+        const [header, body, signature] = token.split('.');
+        const verifySignature = crypto.createHmac('sha256', JWT_SECRET).update(`${header}.${body}`).digest('base64url');
+        if (signature !== verifySignature) return null;
+        
+        const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+        if (payload.exp < Date.now() / 1000) return null;
+        return payload;
+    } catch (e) {
+        return null;
+    }
+}
+
+function authenticateToken(req, res, next) {
+    const authHeader = req.headers['authorization'];
+    const token = authHeader && authHeader.split(' ')[1];
+    
+    if (!token) {
+        return res.status(401).json({ success: false, message: 'Access token required.' });
+    }
+    
+    const user = verifyJWT(token);
+    if (!user) {
+        return res.status(403).json({ success: false, message: 'Invalid or expired session token.' });
+    }
+    
+    req.user = user;
+    next();
+}
+
+function requireRole(roles) {
+    return (req, res, next) => {
+        if (!req.user || !roles.includes(req.user.role)) {
+            return res.status(403).json({ success: false, message: 'Access denied: insufficient permissions.' });
+        }
+        next();
+    };
+}
 
 // Enable CORS and JSON parsing middlewares
 app.use(cors());
@@ -50,9 +102,154 @@ function escapeCSV(val) {
 }
 
 // ----------------------------------------------------
+// ----------------------------------------------------
+// Auth Endpoints
+// ----------------------------------------------------
+app.post('/api/auth/login', async (req, res) => {
+    const { username, password } = req.body;
+    if (!username || !password) {
+        return res.status(400).json({ success: false, message: 'Username and password are required.' });
+    }
+    
+    try {
+        const user = await queryGet('SELECT * FROM users WHERE username = ?', [username.trim()]);
+        if (!user) {
+            return res.status(400).json({ success: false, message: 'Invalid username or password.' });
+        }
+        
+        const isValid = verifyPassword(password, user.password_hash);
+        if (!isValid) {
+            return res.status(400).json({ success: false, message: 'Invalid username or password.' });
+        }
+        
+        let driverName = null;
+        if (user.role === 'Driver') {
+            const driver = await queryGet('SELECT Drivers FROM staff_members WHERE id = ?', [user.driver_id]);
+            driverName = driver ? driver.Drivers : null;
+        }
+        
+        const token = generateJWT({
+            id: user.id,
+            username: user.username,
+            role: user.role,
+            driver_id: user.driver_id,
+            driver_name: driverName
+        });
+        
+        res.status(200).json({
+            success: true,
+            data: {
+                token,
+                user: {
+                    id: user.id,
+                    username: user.username,
+                    role: user.role,
+                    driver_id: user.driver_id,
+                    driver_name: driverName
+                }
+            }
+        });
+    } catch (err) {
+        console.error('Login error:', err.message);
+        res.status(500).json({ success: false, message: 'Server error during login.' });
+    }
+});
+
+app.get('/api/auth/me', authenticateToken, (req, res) => {
+    res.status(200).json({
+        success: true,
+        data: {
+            user: req.user
+        }
+    });
+});
+
+app.put('/api/driver/profile', authenticateToken, requireRole(['Driver']), async (req, res) => {
+    const { username, password, license, vehicle } = req.body;
+    const driverId = req.user.driver_id;
+    
+    try {
+        if (username && username.trim() !== req.user.username) {
+            const existing = await queryGet('SELECT id FROM users WHERE username = ? AND id != ?', [username.trim(), req.user.id]);
+            if (existing) {
+                return res.status(400).json({ success: false, message: 'Username is already taken.' });
+            }
+            await queryRun('UPDATE users SET username = ? WHERE id = ?', [username.trim(), req.user.id]);
+        }
+        
+        if (password && password.trim()) {
+            const newHash = hashPassword(password);
+            await queryRun('UPDATE users SET password_hash = ? WHERE id = ?', [newHash, req.user.id]);
+        }
+        
+        if (driverId) {
+            const existingDriver = await queryGet('SELECT Drivers FROM staff_members WHERE id = ?', [driverId]);
+            const driverName = existingDriver ? existingDriver.Drivers : req.user.driver_name;
+            
+            await queryRun(
+                'UPDATE staff_members SET planned = ?, leaves = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+                [license || '', vehicle || '', driverId]
+            );
+            
+            await queryRun(
+                `INSERT INTO audit_logs (Drivers, planned, leaves, status) VALUES (?, 'Profile Updated', ?, 'Info')`,
+                [driverName, `Driver profile updated. DL: ${license || 'None'}, Vehicle: ${vehicle || 'None'}.`]
+            );
+        }
+        
+        res.status(200).json({
+            success: true,
+            message: 'Profile updated successfully.'
+        });
+    } catch (err) {
+        console.error('Error updating driver profile:', err.message);
+        res.status(500).json({ success: false, message: 'Failed to update profile.' });
+    }
+});
+
+app.put('/api/admin/settings', authenticateToken, requireRole(['Admin']), async (req, res) => {
+    const { username, password } = req.body;
+    try {
+        if (username && username.trim() !== req.user.username) {
+            const existing = await queryGet('SELECT id FROM users WHERE username = ? AND id != ?', [username.trim(), req.user.id]);
+            if (existing) {
+                return res.status(400).json({ success: false, message: 'Username is already taken.' });
+            }
+            await queryRun('UPDATE users SET username = ? WHERE id = ?', [username.trim(), req.user.id]);
+        }
+        
+        if (password && password.trim()) {
+            const newHash = hashPassword(password);
+            await queryRun('UPDATE users SET password_hash = ? WHERE id = ?', [newHash, req.user.id]);
+        }
+        
+        res.status(200).json({
+            success: true,
+            message: 'Settings updated successfully.'
+        });
+    } catch (err) {
+        console.error('Error updating admin settings:', err.message);
+        res.status(500).json({ success: false, message: 'Failed to update settings.' });
+    }
+});
+
+app.get('/api/audit_logs', authenticateToken, requireRole(['Admin']), async (req, res) => {
+    try {
+        const sql = 'SELECT id, Drivers, planned, leaves, status, created_at FROM audit_logs ORDER BY created_at DESC';
+        const logs = await queryAll(sql);
+        res.status(200).json({
+            success: true,
+            data: logs
+        });
+    } catch (err) {
+        console.error('Error fetching audit logs:', err.message);
+        res.status(500).json({ success: false, message: 'Failed to retrieve audit logs.' });
+    }
+});
+
 // Export Endpoints (Placed before parameterized routes to avoid conflicts)
 // ----------------------------------------------------
-app.get('/api/driver_leave_availability/export', async (req, res) => {
+app.get('/api/driver_leave_availability/export', authenticateToken, requireRole(['Admin']), async (req, res) => {
     try {
         const sql = 'SELECT id, Drivers, planned, leaves, status, unavailability, admin FROM driver_leave_availability ORDER BY created_at DESC';
         const leaves = await queryAll(sql);
@@ -71,7 +268,7 @@ app.get('/api/driver_leave_availability/export', async (req, res) => {
     }
 });
 
-app.get('/api/staff_members/export', async (req, res) => {
+app.get('/api/staff_members/export', authenticateToken, requireRole(['Admin']), async (req, res) => {
     try {
         const sql = 'SELECT id, Drivers, planned, leaves, status FROM staff_members ORDER BY Drivers ASC';
         const staff = await queryAll(sql);
@@ -93,10 +290,15 @@ app.get('/api/staff_members/export', async (req, res) => {
 // ----------------------------------------------------
 // 2. GET /api/staff_members
 // ----------------------------------------------------
-app.get('/api/staff_members', async (req, res) => {
+app.get('/api/staff_members', authenticateToken, async (req, res) => {
     try {
-        const sql = 'SELECT id, Drivers, planned, leaves, status FROM staff_members ORDER BY Drivers ASC';
-        const drivers = await queryAll(sql);
+        let sql = 'SELECT id, Drivers, planned, leaves, status FROM staff_members ORDER BY Drivers ASC';
+        let params = [];
+        if (req.user.role === 'Driver') {
+            sql = 'SELECT id, Drivers, planned, leaves, status FROM staff_members WHERE id = ?';
+            params = [req.user.driver_id];
+        }
+        const drivers = await queryAll(sql, params);
         res.status(200).json({
             success: true,
             data: drivers
@@ -113,7 +315,7 @@ app.get('/api/staff_members', async (req, res) => {
 // ----------------------------------------------------
 // 2b. POST /api/staff_members
 // ----------------------------------------------------
-app.post('/api/staff_members', async (req, res) => {
+app.post('/api/staff_members', authenticateToken, requireRole(['Admin']), async (req, res) => {
     const { Drivers, planned, leaves, status } = req.body;
     if (!Drivers || !Drivers.trim()) {
         return res.status(400).json({ success: false, message: 'Driver field is required.' });
@@ -131,6 +333,14 @@ app.post('/api/staff_members', async (req, res) => {
         const params = [Drivers.trim(), planned || '', leaves || '', status || 'Active'];
         const result = await queryRun(sql, params);
         
+        // Also register a Driver user automatically!
+        const username = Drivers.trim().split(' ')[0].toLowerCase().replace(/[^a-z0-9]/g, '');
+        const driverHash = hashPassword('driver123'); // Default password
+        await queryRun(
+            'INSERT INTO users (username, password_hash, role, driver_id) VALUES (?, ?, "Driver", ?)',
+            [username, driverHash, result.id]
+        );
+        
         // Log "Driver Created" in audit logs
         await queryRun(
             `INSERT INTO audit_logs (Drivers, planned, leaves, status) VALUES (?, 'Driver Created', ?, 'Info')`,
@@ -144,7 +354,8 @@ app.post('/api/staff_members', async (req, res) => {
                 Drivers: Drivers.trim(),
                 planned: planned || '',
                 leaves: leaves || '',
-                status: status || 'Active'
+                status: status || 'Active',
+                username: username
             }
         });
     } catch (err) {
@@ -159,7 +370,7 @@ app.post('/api/staff_members', async (req, res) => {
 // ----------------------------------------------------
 // 2c. PUT /api/staff_members/:id
 // ----------------------------------------------------
-app.put('/api/staff_members/:id', async (req, res) => {
+app.put('/api/staff_members/:id', authenticateToken, requireRole(['Admin']), async (req, res) => {
     const { id } = req.params;
     const { Drivers, planned, leaves, status } = req.body;
     
@@ -228,8 +439,11 @@ app.put('/api/staff_members/:id', async (req, res) => {
 // ----------------------------------------------------
 // 2d. GET /api/staff_members/:id
 // ----------------------------------------------------
-app.get('/api/staff_members/:id', async (req, res) => {
+app.get('/api/staff_members/:id', authenticateToken, async (req, res) => {
     const { id } = req.params;
+    if (req.user.role === 'Driver' && parseInt(id) !== req.user.driver_id) {
+        return res.status(403).json({ success: false, message: 'Access denied.' });
+    }
     try {
         const sql = 'SELECT id, Drivers, planned, leaves, status FROM staff_members WHERE id = ?';
         const driver = await queryGet(sql, [id]);
@@ -255,7 +469,7 @@ app.get('/api/staff_members/:id', async (req, res) => {
 // ----------------------------------------------------
 // 2e. DELETE /api/staff_members/:id
 // ----------------------------------------------------
-app.delete('/api/staff_members/:id', async (req, res) => {
+app.delete('/api/staff_members/:id', authenticateToken, requireRole(['Admin']), async (req, res) => {
     const { id } = req.params;
     try {
         const driver = await queryGet('SELECT Drivers, status FROM staff_members WHERE id = ?', [id]);
@@ -286,9 +500,10 @@ app.delete('/api/staff_members/:id', async (req, res) => {
                 message: `Driver '${driver.Drivers}' has active or past leave records. Status set to 'Inactive' instead of permanent deletion.`
             });
         } else {
-            // Hard delete: remove from staff_members
+            // Hard delete: remove from staff_members & users tables
             const sql = 'DELETE FROM staff_members WHERE id = ?';
             await queryRun(sql, [id]);
+            await queryRun('DELETE FROM users WHERE driver_id = ?', [id]);
 
             // Audit log: Driver deleted
             await queryRun(
@@ -314,10 +529,15 @@ app.delete('/api/staff_members/:id', async (req, res) => {
 // ----------------------------------------------------
 // 3. GET /api/driver_leave_availability
 // ----------------------------------------------------
-app.get('/api/driver_leave_availability', async (req, res) => {
+app.get('/api/driver_leave_availability', authenticateToken, async (req, res) => {
     try {
-        const sql = 'SELECT id, Drivers, planned, leaves, status, unavailability, admin FROM driver_leave_availability ORDER BY created_at DESC';
-        const leaves = await queryAll(sql);
+        let sql = 'SELECT id, Drivers, planned, leaves, status, unavailability, admin FROM driver_leave_availability ORDER BY created_at DESC';
+        let params = [];
+        if (req.user.role === 'Driver') {
+            sql = 'SELECT id, Drivers, planned, leaves, status, unavailability, admin FROM driver_leave_availability WHERE Drivers = ? ORDER BY created_at DESC';
+            params = [req.user.driver_name];
+        }
+        const leaves = await queryAll(sql, params);
         res.status(200).json({
             success: true,
             data: leaves
@@ -334,8 +554,13 @@ app.get('/api/driver_leave_availability', async (req, res) => {
 // ----------------------------------------------------
 // 4. POST /api/driver_leave_availability
 // ----------------------------------------------------
-app.post('/api/driver_leave_availability', async (req, res) => {
+app.post('/api/driver_leave_availability', authenticateToken, async (req, res) => {
     const { Drivers, planned, leaves, unavailability, admin } = req.body;
+
+    // Authorization check
+    if (req.user.role === 'Driver' && Drivers !== req.user.driver_name) {
+        return res.status(403).json({ success: false, message: 'You can only submit leave requests for yourself.' });
+    }
 
     // A. Required fields check
     if (!Drivers || !Drivers.trim()) {
@@ -403,13 +628,14 @@ app.post('/api/driver_leave_availability', async (req, res) => {
             INSERT INTO driver_leave_availability (Drivers, planned, leaves, status, unavailability, admin)
             VALUES (?, ?, ?, 'Pending', ?, ?)
         `;
-        const params = [Drivers, planned, leaves, unavailability || 'Personal Leave', admin || ''];
+        const finalAdmin = req.user.role === 'Admin' ? (admin || '') : '';
+        const params = [Drivers, planned, leaves, unavailability || 'Personal Leave', finalAdmin];
         const result = await queryRun(insertSql, params);
 
         // E. Log successful operation in audit logs
         await queryRun(
             `INSERT INTO audit_logs (Drivers, planned, leaves, status) VALUES (?, 'Leave Created', ?, 'Info')`,
-            [Drivers, `Successfully logged leave request ID: ${result.id} from ${planned} to ${leaves}.`]
+            [Drivers, `Successfully logged leave request ID: ${result.id} from ${planned} to ${leaves} (by ${req.user.role}).`]
         );
 
         res.status(201).json({
@@ -421,7 +647,7 @@ app.post('/api/driver_leave_availability', async (req, res) => {
                 leaves,
                 status: 'Pending',
                 unavailability: unavailability || 'Personal Leave',
-                admin: admin || ''
+                admin: finalAdmin
             }
         });
 
@@ -448,7 +674,7 @@ app.post('/api/driver_leave_availability', async (req, res) => {
 // ----------------------------------------------------
 // 5. PUT /api/driver_leave_availability/:id/approve
 // ----------------------------------------------------
-app.put('/api/driver_leave_availability/:id/approve', async (req, res) => {
+app.put('/api/driver_leave_availability/:id/approve', authenticateToken, requireRole(['Admin']), async (req, res) => {
     const { id } = req.params;
     try {
         const leave = await queryGet('SELECT Drivers, planned, leaves FROM driver_leave_availability WHERE id = ?', [id]);
@@ -480,7 +706,7 @@ app.put('/api/driver_leave_availability/:id/approve', async (req, res) => {
 // ----------------------------------------------------
 // 6. PUT /api/driver_leave_availability/:id/reject
 // ----------------------------------------------------
-app.put('/api/driver_leave_availability/:id/reject', async (req, res) => {
+app.put('/api/driver_leave_availability/:id/reject', authenticateToken, requireRole(['Admin']), async (req, res) => {
     const { id } = req.params;
     try {
         const leave = await queryGet('SELECT Drivers, planned, leaves FROM driver_leave_availability WHERE id = ?', [id]);
@@ -513,7 +739,7 @@ app.put('/api/driver_leave_availability/:id/reject', async (req, res) => {
 // ----------------------------------------------------
 // 9. PUT /api/driver_leave_availability/:id
 // ----------------------------------------------------
-app.put('/api/driver_leave_availability/:id', async (req, res) => {
+app.put('/api/driver_leave_availability/:id', authenticateToken, async (req, res) => {
     const { id } = req.params;
     const { Drivers, planned, leaves, unavailability, admin, status } = req.body;
 
@@ -543,6 +769,19 @@ app.put('/api/driver_leave_availability/:id', async (req, res) => {
             return res.status(404).json({ success: false, message: 'Leave record not found.' });
         }
 
+        // Authorization checks
+        if (req.user.role === 'Driver') {
+            if (existingLeave.Drivers !== req.user.driver_name) {
+                return res.status(403).json({ success: false, message: 'You can only edit your own leave requests.' });
+            }
+            if (existingLeave.status !== 'Pending') {
+                return res.status(400).json({ success: false, message: 'You can only edit Pending leave requests.' });
+            }
+            if (Drivers !== req.user.driver_name) {
+                return res.status(403).json({ success: false, message: 'You cannot change the driver name.' });
+            }
+        }
+
         // Verify driver exists and is active
         const driver = await queryGet('SELECT id FROM staff_members WHERE Drivers = ? AND status = "Active"', [Drivers]);
         if (!driver) {
@@ -569,18 +808,22 @@ app.put('/api/driver_leave_availability/:id', async (req, res) => {
             });
         }
 
+        const finalStatus = req.user.role === 'Admin' ? (status || existingLeave.status) : 'Pending';
+        const finalAdmin = req.user.role === 'Admin' ? (admin || '') : existingLeave.admin;
+
         const sql = `
             UPDATE driver_leave_availability
             SET Drivers = ?, planned = ?, leaves = ?, unavailability = ?, admin = ?, status = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
         `;
-        const params = [Drivers, planned, leaves, unavailability || 'Personal Leave', admin || '', status || existingLeave.status, id];
+        const params = [Drivers, planned, leaves, unavailability || 'Personal Leave', finalAdmin, finalStatus, id];
         await queryRun(sql, params);
 
         // Audit log
+        const updatedBy = req.user.role === 'Admin' ? 'Admin' : 'Driver';
         await queryRun(
             `INSERT INTO audit_logs (Drivers, planned, leaves, status) VALUES (?, 'Leave Updated', ?, 'Info')`,
-            [Drivers, `Updated leave request ID: ${id} to ${planned} to ${leaves}. Status: ${status || existingLeave.status}.`]
+            [Drivers, `Updated leave request ID: ${id} to ${planned} to ${leaves} (by ${updatedBy}). Status: ${finalStatus}.`]
         );
 
         res.status(200).json({
@@ -596,12 +839,21 @@ app.put('/api/driver_leave_availability/:id', async (req, res) => {
 // ----------------------------------------------------
 // 10. DELETE /api/driver_leave_availability/:id (Soft-Delete)
 // ----------------------------------------------------
-app.delete('/api/driver_leave_availability/:id', async (req, res) => {
+app.delete('/api/driver_leave_availability/:id', authenticateToken, async (req, res) => {
     const { id } = req.params;
     try {
-        const leave = await queryGet('SELECT Drivers, planned, leaves FROM driver_leave_availability WHERE id = ?', [id]);
+        const leave = await queryGet('SELECT Drivers, planned, leaves, status FROM driver_leave_availability WHERE id = ?', [id]);
         if (!leave) {
             return res.status(404).json({ success: false, message: 'Leave record not found.' });
+        }
+
+        // Authorization check
+        if (req.user.role === 'Driver' && leave.Drivers !== req.user.driver_name) {
+            return res.status(403).json({ success: false, message: 'You can only cancel your own leave requests.' });
+        }
+
+        if (leave.status === 'Cancelled') {
+            return res.status(200).json({ success: true, message: 'Leave request is already cancelled.' });
         }
 
         await queryRun(
@@ -610,9 +862,10 @@ app.delete('/api/driver_leave_availability/:id', async (req, res) => {
         );
 
         // Log "Leave Cancelled" in audit logs
+        const cancelledBy = req.user.role === 'Admin' ? 'Admin' : leave.Drivers;
         await queryRun(
             `INSERT INTO audit_logs (Drivers, planned, leaves, status) VALUES (?, 'Leave Cancelled', ?, 'Info')`,
-            [leave.Drivers, `Cancelled leave request from ${leave.planned} to ${leave.leaves}.`]
+            [leave.Drivers, `Cancelled leave request from ${leave.planned} to ${leave.leaves} (by ${cancelledBy}).`]
         );
 
         res.status(200).json({
