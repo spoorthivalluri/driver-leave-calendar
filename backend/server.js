@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
+const path = require('path');
 const { queryAll, queryGet, queryRun, hashPassword, verifyPassword } = require('./db');
 const crypto = require('crypto');
 
@@ -876,6 +877,14 @@ app.delete('/api/driver_leave_availability/:id', authenticateToken, async (req, 
         console.error('Error deleting/cancelling leave request:', err.message);
         res.status(500).json({ success: false, message: 'Failed to cancel leave request.' });
     }
+});
+
+// Serve static files from the frontend/dist directory
+app.use(express.static(path.join(__dirname, '../frontend/dist')));
+
+// Fallback to index.html for any other requests (SPA support)
+app.get('*', (req, res) => {
+    res.sendFile(path.join(__dirname, '../frontend/dist/index.html'));
 });
 
 // Start the Express server
