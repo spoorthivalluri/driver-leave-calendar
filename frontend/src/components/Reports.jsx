@@ -1,5 +1,6 @@
 import React from 'react';
 import { ExportIcon, UsersIcon } from './Icons';
+import API_BASE_URL from '../config';
 
 export default function Reports({ leaves, drivers, token, showNotification }) {
   // 1. Leave Reason Breakdown
@@ -18,7 +19,7 @@ export default function Reports({ leaves, drivers, token, showNotification }) {
   }).sort((a, b) => b.count - a.count);
 
   const handleExportLeaves = () => {
-    fetch('http://localhost:5000/api/driver_leave_availability/export', {
+    fetch(`${API_BASE_URL}/api/driver_leave_availability/export`, {
       headers: {
         'Authorization': `Bearer ${token}`
       }
@@ -44,7 +45,7 @@ export default function Reports({ leaves, drivers, token, showNotification }) {
   };
 
   const handleExportDrivers = () => {
-    fetch('http://localhost:5000/api/staff_members/export', {
+    fetch(`${API_BASE_URL}/api/staff_members/export`, {
       headers: {
         'Authorization': `Bearer ${token}`
       }

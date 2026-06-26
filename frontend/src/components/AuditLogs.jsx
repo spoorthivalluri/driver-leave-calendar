@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { LogsIcon } from './Icons';
+import API_BASE_URL from '../config';
 
 export default function AuditLogs({ token, showNotification }) {
   const [logs, setLogs] = useState([]);
@@ -10,7 +11,7 @@ export default function AuditLogs({ token, showNotification }) {
   const fetchLogs = async () => {
     setLoading(true);
     try {
-      const res = await fetch('http://localhost:5000/api/audit_logs', {
+      const res = await fetch(`${API_BASE_URL}/api/audit_logs`, {
         headers: {
           'Authorization': `Bearer ${token}`
         }

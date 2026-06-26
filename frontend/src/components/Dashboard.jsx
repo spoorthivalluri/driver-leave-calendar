@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ExportIcon, ClockIcon, BanIcon } from './Icons';
+import API_BASE_URL from '../config';
 
 export default function Dashboard({ leaves, loading, error, onApprovalChange, drivers, user, token }) {
   const [searchTerm, setSearchTerm] = useState('');
@@ -45,7 +46,7 @@ export default function Dashboard({ leaves, loading, error, onApprovalChange, dr
   // Approve leave handler
   const handleApprove = async (id) => {
     try {
-      const res = await fetch(`http://localhost:5000/api/driver_leave_availability/${id}/approve`, {
+      const res = await fetch(`${API_BASE_URL}/api/driver_leave_availability/${id}/approve`, {
         method: 'PUT',
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -64,7 +65,7 @@ export default function Dashboard({ leaves, loading, error, onApprovalChange, dr
   // Reject leave handler
   const handleReject = async (id) => {
     try {
-      const res = await fetch(`http://localhost:5000/api/driver_leave_availability/${id}/reject`, {
+      const res = await fetch(`${API_BASE_URL}/api/driver_leave_availability/${id}/reject`, {
         method: 'PUT',
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -187,7 +188,7 @@ export default function Dashboard({ leaves, loading, error, onApprovalChange, dr
     };
 
     try {
-      const res = await fetch(`http://localhost:5000/api/driver_leave_availability/${editingLeave.id}`, {
+      const res = await fetch(`${API_BASE_URL}/api/driver_leave_availability/${editingLeave.id}`, {
         method: 'PUT',
         headers: { 
           'Content-Type': 'application/json',
@@ -216,7 +217,7 @@ export default function Dashboard({ leaves, loading, error, onApprovalChange, dr
     setDeleting(true);
 
     try {
-      const res = await fetch(`http://localhost:5000/api/driver_leave_availability/${deletingLeave.id}`, {
+      const res = await fetch(`${API_BASE_URL}/api/driver_leave_availability/${deletingLeave.id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       });

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ExportIcon, UsersIcon, PlusIcon } from './Icons';
+import API_BASE_URL from '../config';
 
 export default function DriverManagement({ drivers, loadingDrivers, fetchDrivers, showNotification, token }) {
   const [searchTerm, setSearchTerm] = useState('');
@@ -75,7 +76,7 @@ export default function DriverManagement({ drivers, loadingDrivers, fetchDrivers
     };
 
     try {
-      const res = await fetch('http://localhost:5000/api/staff_members', {
+      const res = await fetch(`${API_BASE_URL}/api/staff_members`, {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
@@ -129,7 +130,7 @@ export default function DriverManagement({ drivers, loadingDrivers, fetchDrivers
     };
 
     try {
-      const res = await fetch(`http://localhost:5000/api/staff_members/${editingDriver.id}`, {
+      const res = await fetch(`${API_BASE_URL}/api/staff_members/${editingDriver.id}`, {
         method: 'PUT',
         headers: { 
           'Content-Type': 'application/json',
@@ -160,7 +161,7 @@ export default function DriverManagement({ drivers, loadingDrivers, fetchDrivers
     setDeleting(true);
 
     try {
-      const res = await fetch(`http://localhost:5000/api/staff_members/${deletingDriver.id}`, {
+      const res = await fetch(`${API_BASE_URL}/api/staff_members/${deletingDriver.id}`, {
         method: 'DELETE',
         headers: {
           'Authorization': `Bearer ${token}`

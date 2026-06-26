@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import API_BASE_URL from '../config';
 
 export default function LeaveForm({ onSubmissionSuccess, showNotification, drivers, loadingDrivers, leaves, user, token }) {
   // Form State
@@ -70,7 +71,7 @@ export default function LeaveForm({ onSubmissionSuccess, showNotification, drive
     };
 
     try {
-      const response = await fetch('http://localhost:5000/api/driver_leave_availability', {
+      const response = await fetch(`${API_BASE_URL}/api/driver_leave_availability`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

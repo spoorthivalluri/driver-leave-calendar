@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import API_BASE_URL from '../config';
 
 export default function Profile({ user, token, drivers, fetchDrivers, showNotification }) {
   const isAdmin = user && user.role === 'Admin';
@@ -34,7 +35,7 @@ export default function Profile({ user, token, drivers, fetchDrivers, showNotifi
     }
 
     setLoading(true);
-    const endpoint = isAdmin ? 'http://localhost:5000/api/admin/settings' : 'http://localhost:5000/api/driver/profile';
+    const endpoint = isAdmin ? `${API_BASE_URL}/api/admin/settings` : `${API_BASE_URL}/api/driver/profile`;
     const payload = isAdmin 
       ? { username, password }
       : { username, password, license, vehicle };

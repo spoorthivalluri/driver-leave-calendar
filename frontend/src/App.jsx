@@ -9,6 +9,7 @@ import AuditLogs from './components/AuditLogs';
 import Reports from './components/Reports';
 import Profile from './components/Profile';
 import { SunIcon, MoonIcon, AlertIcon, CheckIcon } from './components/Icons';
+import API_BASE_URL from './config';
 
 export default function App() {
   const [token, setToken] = useState(null);
@@ -78,7 +79,7 @@ export default function App() {
   const fetchLeaves = () => {
     if (!token) return;
     setLoading(true);
-    fetch('http://localhost:5000/api/driver_leave_availability', {
+    fetch(`${API_BASE_URL}/api/driver_leave_availability`, {
       headers: {
         'Authorization': `Bearer ${token}`
       }
@@ -109,7 +110,7 @@ export default function App() {
   const fetchDrivers = () => {
     if (!token) return;
     setLoadingDrivers(true);
-    fetch('http://localhost:5000/api/staff_members', {
+    fetch(`${API_BASE_URL}/api/staff_members`, {
       headers: {
         'Authorization': `Bearer ${token}`
       }
